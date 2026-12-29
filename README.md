@@ -4,6 +4,25 @@
 
 By having the kernel bundled in a dynamic library, ```libkrun``` can leave to the linker the work of mapping the sections into the process, and then directly inject those mappings into the guest without any kind of additional work nor processing.
 
+## Source code
+
+We've moved from carrying downstream patches in a directory, to using a series of branches of the Linux kernel and tags in a fork on GitHub. This makes accepting and tracking changes to the downstream features much easier. If you're interested in suggesting a change, please consider creating a PR against the corresponding branch.
+
+### Stable branches
+
+These branches won't be force pushed, always preserving the commit history.
+
+- [libkrunfw-linux-7.3.8](https://github.com/libkrun/linux/tree/libkrunfw-linux-7.3.8): Current branch used in libkrunfw.
+- [libkrunfw-linux-7.3.x](https://github.com/libkrun/linux/tree/libkrunfw-linux-7.3.x): Old 7.x branches used in libkrunfw.
+- [libkrunfw-linux-6.12.x](https://github.com/libkrun/linux/tree/libkrunfw-linux-6.12.x): Old 6.x branch used in libkrunfw.
+
+### Development branches
+
+These are branches for in-development features and force-pushes are allowed on them. Commit history may be change at any point.
+
+- [wip/virtio-fs-adversarial-tests](https://github.com/libkrun/linux/tree/wip/virtio-fs-adversarial-tests): Infrastructure for building adversarial tests for virtio-fs.
+- [wip/virtio-fs-sync](https://github.com/libkrun/linux/tree/wip/virtio-fs-sync): Experimental support for synchronous queues for virtio-fs.
+
 ## Building
 
 ### Linux (generic variant)
@@ -40,13 +59,12 @@ sudo make SEV=1 install
 
 ### macOS
 
-#### Requirements
+#### Building the library using krunvm
 
 Compiling a Linux kernel natively on macOS is not an easy feat. For this reason, the recommended way for building ```libkrunfw``` in this platform is by already having installed a binary version of [krunvm](https://github.com/containers/krunvm) and its dependencies ([libkrun](https://github.com/containers/libkrun), and ```libkrunfw``` itself), such as the one available in the [krunvm Homebrew repo](https://github.com/slp/homebrew-krun), and then executing the [build_on_krunvm.sh](build_on_krunvm.sh) script found in this repository.
 
 This will create a lightweight Linux VM using ```krunvm``` with the current working directory mapped inside it, and build the kernel on it.
 
-#### Building the library using krunvm
 ```
 ./build_on_krunvm.sh
 make
@@ -60,6 +78,30 @@ BUILDER=debian ./build_on_krunvm.sh
 
 In general, `./build_on_krunvm.sh` will always delegate to `./build_on_krunvm_${BUILDER}.sh` so additional environments can be added like this if needed.
 
+#### Building the library natively (experimental)
+
+The Linux kernel can be compiled natively on macOS. You will need some dependencies:
+* LLVM toolchain (`clang`, `lld`, etc.) (the version provided by Apple may not work)
+* GNU `make`
+* GNU `sed`
+* GNU `tar`
+* A case-sensitive file system
+
+The name of the `make`, `cc`, and some other executables can be overridden as arguments to the Makefile. If needed, you can also prepend to the `PATH` so that GNU versions of executables are chosen at higher priority.
+
+```
+# Create a case-sensitive disk image and mount it
+hdiutil create -size 8g -type SPARSE -fs "Case-sensitive APFS" -volname libkrunfw-cs ../libkrunfw-cs.sparseimage
+hdiutil attach ../libkrunfw-cs.sparseimage
+
+# Copy this source tree into the mounted disk image
+rsync -a ./ /Volumes/libkrunfw-cs/
+
+# Set up paths to the dependencies as needed, for example
+export PATH=/path/to/dir/containing/gnu/sed:/path/to/dir/containing/gnu/tar:$PATH
+make MACOS_BUILDER=native
+```
+
 ### Windows (cross-compilation from Linux)
 
 #### Requirements
@@ -70,7 +112,7 @@ In general, `./build_on_krunvm.sh` will always delegate to `./build_on_krunvm_${
 
 #### How it works
 
-The Windows build uses a dedicated kernel configuration (`config-libkrunfw-windows_x86_64`) that enables Hyper-V guest enlightenments (`CONFIG_HYPERV`, `CONFIG_HYPERV_TIMER`, `CONFIG_HYPERV_UTILS`), allowing the guest kernel to take advantage of the Windows Hypervisor Platform (WHP).
+The Windows build uses the same kernel configuration as the Linux x86_64 build (`config-libkrunfw_x86_64`). That configuration enables both the KVM guest support used on Linux and the Hyper-V guest enlightenments (`CONFIG_HYPERV`, `CONFIG_HYPERV_TIMER`, `CONFIG_HYPERV_UTILS`, `CONFIG_PCI_HYPERV`), allowing the guest kernel to take advantage of the Windows Hypervisor Platform (WHP).
 
 The kernel bundle is aligned to 4K pages (instead of 64K on Linux) to match the page granularity used by x86_64 Windows and WHP, avoiding alignment mismatches when the VMM maps the kernel into guest memory.
 
@@ -83,7 +125,7 @@ make OS=Windows
 
 This will:
 1. Download and patch the kernel sources.
-2. Build the kernel using the Windows-specific configuration.
+2. Build the kernel using the x86_64 configuration.
 3. Generate the C bundle with 4K page alignment.
 4. Cross-compile `libkrunfw.dll` using `x86_64-w64-mingw32-gcc`.
 
@@ -96,7 +138,6 @@ This will:
 | x86_64         | 16         |
 | sev_x86_64     | 8          |
 | tdx_x86_64     | 8          |
-| windows_x86_64 | 16         |
 | aarch64        | 16         |
 | riscv64        | 16         |
 
